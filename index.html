@@ -1,0 +1,895 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>EC Footprint — Geospatial</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Syne:wght@700;800&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+*,*::before,*::after{ box-sizing:border-box; margin:0; padding:0; }
+:root{
+  --bg:#f0f4f8; --panel:#ffffff; --panel2:#f7fafd;
+  --border:#d0dce8; --border2:#b8ccde;
+  --a1:#0077cc; --a1h:#005fa3; --a1l:#e8f3fb;
+  --a2:#e8500a; --a3:#1a8a3c;
+  --text:#1a2b3c; --text2:#3a5470; --muted:#6688aa; --dim:#99aabb;
+  --yellow:#e07b00; --red:#cc2200;
+  --shadow:rgba(0,80,160,.12);
+  --panel-w:265px; --right-w:240px;
+}
+html,body{ height:100%; background:var(--bg); color:var(--text); font-family:'Inter',sans-serif; font-size:14px; overflow:hidden; -webkit-font-smoothing:antialiased; }
+
+/* ── SHELL ── */
+#app{ display:grid; grid-template-rows:58px 1fr; height:100vh; }
+
+header{
+  display:flex; align-items:center; gap:14px; padding:0 22px;
+  background:#fff; border-bottom:1px solid var(--border);
+  box-shadow:0 2px 10px var(--shadow); z-index:1100; position:relative;
+}
+.logo{ width:36px; height:36px; border-radius:8px; background:linear-gradient(135deg,#0055aa,#0099cc); display:flex; align-items:center; justify-content:center; font-size:18px; box-shadow:0 2px 8px rgba(0,100,200,.22); flex-shrink:0; }
+.hdr-title h1{ font-family:'Syne',sans-serif; font-size:15px; font-weight:800; color:var(--text); letter-spacing:.2px; }
+.hdr-title p{ font-size:10px; color:var(--muted); letter-spacing:1.5px; margin-top:1px; }
+.hdr-chips{ margin-left:auto; display:flex; gap:24px; }
+.chip .lbl{ font-size:10px; color:var(--a1); letter-spacing:2px; font-weight:600; text-transform:uppercase; }
+.chip .val{ font-size:15px; font-weight:700; color:var(--text); margin-top:1px; }
+.chip .val.y{ color:var(--yellow); } .chip .val.g{ color:var(--a3); } .chip .val.b{ color:var(--a1); }
+
+/* ── BODY: side panels + full map ── */
+#body{ display:grid; grid-template-columns:var(--panel-w) 1fr var(--right-w); min-height:0; position:relative; }
+
+/* ── SIDE PANELS ── */
+.panel{ background:var(--panel); padding:16px 14px; overflow-y:auto; border-right:1px solid var(--border); z-index:1050; position:relative; }
+.panel.right{ border-right:none; border-left:1px solid var(--border); }
+.sec{ font-size:10px; font-weight:700; color:var(--a1); letter-spacing:2px; text-transform:uppercase; border-bottom:2px solid var(--a1l); padding-bottom:6px; margin-bottom:12px; margin-top:16px; }
+.sec:first-child{ margin-top:0; }
+
+/* sliders */
+.param{ margin-bottom:13px; }
+.prow{ display:flex; justify-content:space-between; margin-bottom:3px; align-items:center; }
+.pname{ font-size:12px; font-weight:500; color:var(--text2); }
+.pval{ font-size:14px; font-weight:700; color:var(--a1); background:var(--a1l); padding:1px 7px; border-radius:4px; min-width:56px; text-align:right; }
+.pinfo{ font-size:10px; color:var(--dim); margin-bottom:3px; line-height:1.45; }
+input[type=range]{ -webkit-appearance:none; width:100%; height:5px; background:var(--border); border-radius:3px; cursor:pointer; outline:none; }
+input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; height:14px; background:var(--a1); border-radius:50%; border:2px solid #fff; box-shadow:0 1px 4px rgba(0,100,200,.3); transition:transform .15s; }
+input[type=range]:hover::-webkit-slider-thumb{ transform:scale(1.25); }
+.tog{ display:flex; align-items:center; gap:7px; margin-top:9px; cursor:pointer; font-size:12px; color:var(--text2); font-weight:500; }
+.tog input{ accent-color:var(--a1); width:14px; height:14px; }
+.tog:hover{ color:var(--a1); }
+
+/* ── MAP CONTAINER ── */
+#map-wrap{ position:relative; min-height:0; overflow:hidden; }
+#leaflet-map{ width:100%; height:100%; }
+.leaflet-container{ background:#e8ecef; font-family:'Inter',sans-serif; }
+
+/* ── MAP HINT ── */
+#map-hint{
+  position:absolute; bottom:16px; left:50%; transform:translateX(-50%);
+  background:rgba(255,255,255,.95); border:1.5px solid var(--a1); border-radius:8px;
+  padding:8px 20px; font-size:12px; font-weight:600; color:var(--a1);
+  pointer-events:none; z-index:1000; white-space:nowrap;
+  box-shadow:0 3px 12px var(--shadow);
+}
+#coord-badge{
+  position:absolute; top:12px; left:50%; transform:translateX(-50%);
+  background:rgba(255,255,255,.95); border:1px solid var(--border2); border-radius:6px;
+  padding:5px 14px; font-size:12px; font-weight:600; color:var(--a1);
+  pointer-events:none; z-index:1000; display:none; box-shadow:0 2px 8px var(--shadow);
+}
+
+/* ── FLOATING FOOTPRINT DETAIL PANEL ── */
+#fp-detail{
+  position:absolute; bottom:18px; right:18px; z-index:1050;
+  background:rgba(255,255,255,.97); border:1.5px solid var(--border);
+  border-radius:12px; box-shadow:0 6px 28px var(--shadow);
+  padding:12px; width:230px;
+  display:none; flex-direction:column; gap:8px;
+  transition:opacity .3s;
+}
+#fp-detail .fp-title{
+  font-size:11px; font-weight:700; color:var(--a1); letter-spacing:1.5px;
+  text-transform:uppercase; padding-bottom:6px; border-bottom:1px solid var(--border);
+  display:flex; justify-content:space-between; align-items:center;
+}
+#fp-detail-close{
+  cursor:pointer; font-size:16px; color:var(--muted); line-height:1;
+  padding:0 2px; border:none; background:none;
+}
+#fp-detail-close:hover{ color:var(--red); }
+#fp-canvas{ border-radius:7px; border:1px solid var(--border); display:block; width:100%; height:auto; cursor:crosshair; }
+#hover-bar{ font-size:11px; color:var(--muted); min-height:18px; }
+#hover-bar b{ color:var(--a1); } #hover-bar .fv b{ color:var(--yellow); }
+
+/* Toggle detail button on map */
+#btn-toggle-detail{
+  position:absolute; bottom:18px; right:18px; z-index:1050;
+  background:#fff; border:1.5px solid var(--a1); border-radius:8px;
+  padding:8px 14px; font-size:12px; font-weight:700; color:var(--a1);
+  cursor:pointer; box-shadow:0 2px 10px var(--shadow); transition:all .18s;
+  display:none;
+}
+#btn-toggle-detail:hover{ background:var(--a1l); }
+
+/* ── RIGHT PANEL ── */
+.metric{ margin-bottom:14px; }
+.metric .ml{ font-size:10px; font-weight:700; color:var(--muted); margin-bottom:2px; text-transform:uppercase; letter-spacing:1px; }
+.metric .mv{ font-size:20px; font-weight:700; line-height:1; }
+.metric .ms{ font-size:10px; color:var(--dim); margin-top:2px; }
+.fbar-wrap{ margin-bottom:12px; }
+.fbar-label{ font-size:12px; font-weight:600; color:var(--text2); margin-bottom:4px; }
+.fbar-track{ height:5px; background:var(--border); border-radius:3px; overflow:hidden; }
+.fbar-fill{ height:100%; border-radius:3px; transition:width .4s ease; }
+.fbar-val{ font-size:14px; font-weight:700; margin-top:3px; }
+.fbar-area{ font-size:10px; color:var(--dim); margin-top:1px; }
+.coord-row{ display:flex; flex-direction:column; gap:5px; margin-bottom:12px; }
+.coord-item{ background:var(--a1l); border:1px solid #cce0f0; border-radius:6px; padding:6px 10px; }
+.coord-item .cl{ font-size:10px; font-weight:700; color:var(--a1); letter-spacing:1px; text-transform:uppercase; }
+.coord-item .cv{ font-size:12px; font-weight:700; color:var(--text); margin-top:2px; font-variant-numeric:tabular-nums; }
+.infobox{ margin-top:12px; padding:10px 11px; background:var(--panel2); border:1px solid var(--border); border-radius:6px; font-size:11px; color:var(--text2); line-height:2; }
+.infobox b{ color:var(--a1); font-weight:700; }
+#coord-verify{ background:var(--a1l); border-color:#b0d0e8; display:none; }
+
+#export-btn{ width:100%; padding:11px; background:linear-gradient(135deg,var(--a1),#0099cc); border:none; border-radius:8px; color:#fff; font-family:'Inter',sans-serif; font-size:13px; font-weight:700; letter-spacing:.5px; cursor:pointer; transition:all .2s; margin-top:14px; box-shadow:0 2px 8px rgba(0,100,200,.2); }
+#export-btn:hover{ background:linear-gradient(135deg,var(--a1h),#007faa); box-shadow:0 4px 14px rgba(0,100,200,.3); transform:translateY(-1px); }
+#export-btn:active{ transform:scale(.98); }
+#export-btn:disabled{ opacity:.4; cursor:not-allowed; transform:none; box-shadow:none; }
+#export-status{ font-size:11px; text-align:center; margin-top:5px; min-height:15px; line-height:1.5; }
+
+::-webkit-scrollbar{ width:4px; }
+::-webkit-scrollbar-track{ background:var(--bg); }
+::-webkit-scrollbar-thumb{ background:var(--border2); border-radius:2px; }
+</style>
+</head>
+<body>
+<div id="app">
+
+<header>
+  <div class="logo">🌬</div>
+  <div class="hdr-title">
+    <h1>EC FOOTPRINT — GEOSPATIAL</h1>
+    <p>HSIEH 2000 · GAUSSIAN CROSSWIND · WGS84 GEOTIFF EXPORT</p>
+  </div>
+  <div class="hdr-chips">
+    <div class="chip"><div class="lbl">Stability</div><div class="val g" id="hc-stab">—</div></div>
+    <div class="chip"><div class="lbl">Peak ↗</div><div class="val y" id="hc-peak">—</div></div>
+    <div class="chip"><div class="lbl">Location</div><div class="val b" id="hc-loc" style="font-size:11px">Click map</div></div>
+  </div>
+</header>
+
+<div id="body">
+
+<!-- LEFT PANEL -->
+<div class="panel">
+  <div class="sec">Tower Parameters</div>
+  <div class="param">
+    <div class="prow"><span class="pname">Meas. Height z<sub>m</sub></span><span class="pval"><span id="v-zm">3.5</span> m</span></div>
+    <input type="range" id="s-zm" min="1" max="40" step="0.5" value="3.5"/>
+  </div>
+  <div class="param">
+    <div class="prow"><span class="pname">Roughness Length z₀</span><span class="pval"><span id="v-z0">0.100</span> m</span></div>
+    <div class="pinfo">grass≈0.03 · crop≈0.1 · forest≈1</div>
+    <input type="range" id="s-z0" min="0.001" max="1.5" step="0.001" value="0.1"/>
+  </div>
+  <div class="param">
+    <div class="prow"><span class="pname">Friction Velocity u*</span><span class="pval"><span id="v-ustar">0.40</span> m/s</span></div>
+    <input type="range" id="s-ustar" min="0.05" max="2.0" step="0.05" value="0.4"/>
+  </div>
+  <div class="param">
+    <div class="prow"><span class="pname">Lateral Wind σᵥ</span><span class="pval"><span id="v-sigmav">0.50</span> m/s</span></div>
+    <div class="pinfo">Crosswind turbulence intensity</div>
+    <input type="range" id="s-sigmav" min="0.05" max="2.5" step="0.05" value="0.5"/>
+  </div>
+
+  <div class="sec">Atmospheric</div>
+  <div class="param">
+    <div class="prow"><span class="pname">Obukhov Length L</span><span class="pval"><span id="v-L">-50</span> m</span></div>
+    <div class="pinfo">&lt;0 unstable · &gt;0 stable · ±∞ neutral</div>
+    <input type="range" id="s-L" min="-500" max="500" step="5" value="-50"/>
+  </div>
+  <div class="param">
+    <div class="prow"><span class="pname">Wind Direction</span><span class="pval"><span id="v-windDir">225</span>°</span></div>
+    <div class="pinfo">Direction wind blows FROM</div>
+    <input type="range" id="s-windDir" min="0" max="359" step="1" value="225"/>
+  </div>
+
+  <div class="sec">Domain</div>
+  <div class="param">
+    <div class="prow"><span class="pname">Half-Extent</span><span class="pval"><span id="v-domain">600</span> m</span></div>
+    <input type="range" id="s-domain" min="100" max="3000" step="50" value="600"/>
+  </div>
+  <div class="param">
+    <div class="prow"><span class="pname">Grid Resolution</span><span class="pval"><span id="v-nx">120</span>×<span id="v-nx2">120</span></span></div>
+    <input type="range" id="s-nx" min="60" max="200" step="20" value="120"/>
+  </div>
+
+  <div class="sec">Display</div>
+  <label class="tog"><input type="checkbox" id="chk-overlay" checked/>Heatmap overlay</label>
+  <label class="tog" style="margin-top:7px"><input type="checkbox" id="chk-contours" checked/>Contour rings</label>
+  <label class="tog" style="margin-top:7px"><input type="checkbox" id="chk-detail" checked/>Detail panel</label>
+</div>
+
+<!-- MAP -->
+<div id="map-wrap">
+  <div id="leaflet-map"></div>
+  <div id="map-hint">Click anywhere on the map to place the EC tower</div>
+  <div id="coord-badge"></div>
+
+  <!-- Floating footprint detail panel -->
+  <div id="fp-detail">
+    <div class="fp-title">
+      <span>Footprint Detail</span>
+      <button id="fp-detail-close" title="Close">×</button>
+    </div>
+    <canvas id="fp-canvas" width="206" height="206"></canvas>
+    <div id="hover-bar">Move cursor over canvas to inspect</div>
+  </div>
+
+  <!-- Show-detail button when panel is hidden -->
+  <button id="btn-toggle-detail">📊 Show Detail</button>
+</div>
+
+<!-- RIGHT PANEL -->
+<div class="panel right">
+  <div class="sec">Tower Location</div>
+  <div class="coord-row">
+    <div class="coord-item"><div class="cl">Latitude</div><div class="cv" id="d-lat">Not set</div></div>
+    <div class="coord-item"><div class="cl">Longitude</div><div class="cv" id="d-lon">Not set</div></div>
+    <div class="coord-item"><div class="cl">CRS (Export)</div><div class="cv" id="d-crs">WGS 84 · EPSG:4326</div></div>
+  </div>
+
+  <div class="sec">Key Metrics</div>
+  <div class="metric">
+    <div class="ml">Peak Distance</div>
+    <div class="mv" id="m-peak" style="color:var(--yellow)">—</div>
+    <div class="ms">upwind of tower</div>
+  </div>
+  <div class="metric">
+    <div class="ml">Wind Speed (z<sub>m</sub>)</div>
+    <div class="mv" id="m-wind" style="color:var(--a1)">—</div>
+    <div class="ms">log-law estimate</div>
+  </div>
+  <div class="metric">
+    <div class="ml">Stability Regime</div>
+    <div class="mv" id="m-stab" style="color:var(--a3);font-size:14px;padding-top:3px">—</div>
+  </div>
+
+  <div class="sec">Flux Source Areas</div>
+  <div class="fbar-wrap">
+    <div class="fbar-label">50% Flux Source Area</div>
+    <div class="fbar-track"><div class="fbar-fill" id="fb-50" style="background:#e8500a;width:0%"></div></div>
+    <div class="fbar-val" id="fv-50" style="color:#e8500a">—</div>
+    <div class="fbar-area" id="fa-50">—</div>
+  </div>
+  <div class="fbar-wrap">
+    <div class="fbar-label">70% Flux Source Area</div>
+    <div class="fbar-track"><div class="fbar-fill" id="fb-70" style="background:var(--yellow);width:0%"></div></div>
+    <div class="fbar-val" id="fv-70" style="color:var(--yellow)">—</div>
+    <div class="fbar-area" id="fa-70">—</div>
+  </div>
+  <div class="fbar-wrap">
+    <div class="fbar-label">90% Flux Source Area</div>
+    <div class="fbar-track"><div class="fbar-fill" id="fb-90" style="background:#5580aa;width:0%"></div></div>
+    <div class="fbar-val" id="fv-90" style="color:#5580aa">—</div>
+    <div class="fbar-area" id="fa-90">—</div>
+  </div>
+
+  <button id="export-btn" disabled>⬇ Export GeoTIFF (WGS 84)</button>
+  <div id="export-status"></div>
+
+  <div class="infobox" id="coord-verify">
+    <b>📌 Coordinate Audit</b><br/>
+    <span style="color:var(--muted)">Tower WGS 84</span><br/>
+    <span id="cv-latlon" style="font-weight:600">—</span><br/>
+    <span style="color:var(--muted)">Tiepoint NW corner</span><br/>
+    <span id="cv-tp" style="color:var(--a1);font-weight:600">—</span><br/>
+    <span style="color:var(--muted)">BBox lon W–E</span><br/>
+    <span id="cv-bbox-lon">—</span><br/>
+    <span style="color:var(--muted)">BBox lat S–N</span><br/>
+    <span id="cv-bbox-lat">—</span><br/>
+    <span style="color:var(--muted)">Pixel size</span><br/>
+    <span id="cv-dx" style="color:var(--yellow);font-weight:600">—</span>
+  </div>
+
+  <div class="infobox">
+    <b>Model</b> Hsieh et al. (2000)<br/>
+    <b>CRS</b> WGS 84 / EPSG:4326<br/>
+    <b>Format</b> Float32, 1 band<br/>
+    <b>Values</b> Norm. flux density<br/>
+    <b>NoData</b> 0.0<br/>
+    <b>Opens in</b> QGIS · ArcGIS · GDAL
+  </div>
+</div>
+
+</div><!-- #body -->
+</div><!-- #app -->
+
+<script>
+'use strict';
+
+// ═══════════════════════════════════════════════════════
+//  PHYSICS
+// ═══════════════════════════════════════════════════════
+const KAPPA = 0.4;
+function psiM(z) {
+  if (z>=0) return -5*z;
+  const x=Math.pow(1-16*z,.25);
+  return 2*Math.log((1+x)/2)+Math.log((1+x*x)/2)-2*Math.atan(x)+Math.PI/2;
+}
+function windSpeed(zm,z0,ustar,L){
+  const z=L!==0?zm/L:0;
+  return Math.max(0.3,(ustar/KAPPA)*(Math.log(zm/Math.max(z0,.001))-psiM(z)));
+}
+function calcFl(zm,zeta){
+  const D=zeta>=0?.97:.28, Ps=zeta>=0?1.0:.59;
+  return D*Math.pow(zm,1+Ps)/(KAPPA*KAPPA*Math.pow(zm,Ps));
+}
+function computeGrid(P){
+  const{zm,z0,ustar,sigmav,L,windDir,domain,nx}=P;
+  const dx=(domain*2)/nx, zeta=L!==0?zm/L:0;
+  const Fl=calcFl(zm,zeta), U=windSpeed(zm,z0,ustar,L);
+  const wRad=((windDir-180)*Math.PI)/180, cosW=Math.cos(wRad), sinW=Math.sin(wRad);
+  const grid=new Float32Array(nx*nx); let total=0;
+  for(let iy=0;iy<nx;iy++){
+    const y=dx*(iy+.5)-domain;
+    for(let ix=0;ix<nx;ix++){
+      const x=dx*(ix+.5)-domain;
+      const xW=x*cosW+y*sinW, yW=-x*sinW+y*cosW;
+      if(xW<=.5) continue;
+      const fX=Math.exp(-Fl/xW)/(xW*xW);
+      const sY=Math.max(.5,(sigmav/U)*xW);
+      const fY=Math.exp(-(yW*yW)/(2*sY*sY))/(Math.sqrt(2*Math.PI)*sY);
+      const f=fX*fY; grid[iy*nx+ix]=f; total+=f;
+    }
+  }
+  if(total>0) for(let i=0;i<grid.length;i++) grid[i]/=total;
+  return{grid,nx,domain,dx,U};
+}
+function getThresholds(grid,levels){
+  const vals=Array.from(grid).filter(v=>v>0).sort((a,b)=>b-a);
+  const total=vals.reduce((s,v)=>s+v,0);
+  const res={}; let cum=0,li=0;
+  for(const v of vals){
+    cum+=v;
+    while(li<levels.length&&cum/total>=levels[li]){res[levels[li]]=v;li++;}
+    if(li>=levels.length) break;
+  }
+  return res;
+}
+
+// ═══════════════════════════════════════════════════════
+//  GEO HELPERS
+// ═══════════════════════════════════════════════════════
+function mToDeg(m,lat,axis){
+  return axis==='lat'?m/111320:m/(111320*Math.cos(lat*Math.PI/180));
+}
+function offsetLL(lat,lon,dxM,dyM){
+  return{lat:lat+mToDeg(dyM,lat,'lat'),lon:lon+mToDeg(dxM,lat,'lon')};
+}
+
+// ═══════════════════════════════════════════════════════
+//  COLOR SCALE
+// ═══════════════════════════════════════════════════════
+const CS=[[8,48,107],[33,113,181],[66,174,88],[161,215,106],[255,255,102],[253,141,60],[215,25,28]];
+function toRGBA(v,mx){
+  const t=Math.min(1,Math.sqrt(v/(mx*.35))), n=CS.length;
+  const i=Math.min(n-2,Math.floor(t*(n-1))), fr=t*(n-1)-i;
+  const[r1,g1,b1]=CS[i],[r2,g2,b2]=CS[i+1];
+  return[Math.round(r1+fr*(r2-r1)),Math.round(g1+fr*(g2-g1)),Math.round(b1+fr*(b2-b1)),Math.round(225*t)];
+}
+
+// ═══════════════════════════════════════════════════════
+//  GEOTIFF — WGS84 / EPSG:4326
+// ═══════════════════════════════════════════════════════
+function writeTIFF_WGS84(floatData,width,height,lonTp,latTp,dLon,dLat){
+  const F4=4, dataBytes=width*height*F4;
+  const geoKeys=new Uint16Array([1,1,0,3, 1024,0,1,2, 1025,0,1,2, 2048,0,1,4326]);
+  const pixelScale=new Float64Array([dLon,dLat,0]);
+  const tiepoint=new Float64Array([0,0,0,lonTp,latTp,0]);
+  const N_IFD=14, IFD_OFFSET=8;
+  const IFD_PADDED=Math.ceil((2+N_IFD*12+4)/4)*4;
+  const offPS=IFD_OFFSET+IFD_PADDED, offTP=offPS+24, offGK=offTP+48, offData=offGK+32;
+  const buf=new ArrayBuffer(offData+dataBytes), dv=new DataView(buf), LE=true;
+  dv.setUint16(0,0x4949,LE); dv.setUint16(2,42,LE); dv.setUint32(4,IFD_OFFSET,LE);
+  let p=IFD_OFFSET; dv.setUint16(p,N_IFD,LE); p+=2;
+  function wt(tag,type,count,val){dv.setUint16(p,tag,LE);dv.setUint16(p+2,type,LE);dv.setUint32(p+4,count,LE);dv.setUint32(p+8,val>>>0,LE);p+=12;}
+  wt(256,4,1,width);wt(257,4,1,height);wt(258,3,1,32);wt(259,3,1,1);wt(262,3,1,1);
+  wt(273,4,1,offData);wt(277,3,1,1);wt(278,4,1,height);wt(279,4,1,dataBytes);
+  wt(284,3,1,1);wt(339,3,1,3);wt(33550,12,3,offPS);wt(33922,12,6,offTP);wt(34736,3,geoKeys.length,offGK);
+  dv.setUint32(p,0,LE);
+  new Float64Array(buf,offPS,3).set(pixelScale);
+  new Float64Array(buf,offTP,6).set(tiepoint);
+  new Uint16Array(buf,offGK,geoKeys.length).set(geoKeys);
+  new Float32Array(buf,offData,floatData.length).set(floatData);
+  return buf;
+}
+
+// ═══════════════════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════════════════
+const P={zm:3.5,z0:0.1,ustar:0.4,sigmav:0.5,L:-50,windDir:225,domain:600,nx:120};
+let towerLL=null, lastResult=null;
+let heatLayer=null, contourLayer=null;
+
+// ═══════════════════════════════════════════════════════
+//  LEAFLET MAP
+// ═══════════════════════════════════════════════════════
+const map=L.map('leaflet-map',{zoomControl:true}).setView([48,10],4);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',{
+  attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors © <a href="https://carto.com/">CARTO</a>',
+  subdomains:'abcd', maxZoom:19
+}).addTo(map);
+
+const towerIcon=L.divIcon({
+  html:`<div style="width:24px;height:24px;background:radial-gradient(circle,#ff4444,#cc0000);border:3px solid #fff;border-radius:50%;box-shadow:0 2px 8px rgba(180,0,0,.5);transform:translate(-50%,-50%)"></div>`,
+  iconSize:[0,0], className:''
+});
+let towerMarker=null;
+
+map.on('click',e=>{
+  towerLL={lat:e.latlng.lat,lng:e.latlng.lng};
+  if(towerMarker) map.removeLayer(towerMarker);
+  towerMarker=L.marker([towerLL.lat,towerLL.lng],{icon:towerIcon}).addTo(map);
+
+  document.getElementById('map-hint').textContent='✓ Tower placed — footprint shown on map';
+  const cb=document.getElementById('coord-badge');
+  cb.style.display='block';
+  cb.textContent=`${towerLL.lat.toFixed(5)}°N   ${towerLL.lng.toFixed(5)}°E`;
+
+  document.getElementById('d-lat').textContent=towerLL.lat.toFixed(6)+'°';
+  document.getElementById('d-lon').textContent=towerLL.lng.toFixed(6)+'°';
+  document.getElementById('hc-loc').textContent=`${towerLL.lat.toFixed(3)}, ${towerLL.lng.toFixed(3)}`;
+  document.getElementById('export-btn').disabled=false;
+  document.getElementById('export-status').textContent='';
+
+  scheduleRender();
+});
+
+// ═══════════════════════════════════════════════════════
+//  HEATMAP IMAGE OVERLAY ON MAP
+// ═══════════════════════════════════════════════════════
+function updateHeatOverlay(){
+  if(heatLayer){map.removeLayer(heatLayer);heatLayer=null;}
+  if(!towerLL||!lastResult||!document.getElementById('chk-overlay').checked) return;
+
+  const{grid,nx,domain}=lastResult;
+  const{lat,lng}=towerLL;
+  const oc=document.createElement('canvas');
+  oc.width=oc.height=nx;
+  const oct=oc.getContext('2d');
+  const img=oct.createImageData(nx,nx);
+  const mx=Math.max(...grid);
+
+  // Y-flip: draw north at top
+  for(let iy=0;iy<nx;iy++){
+    const srcRow=nx-1-iy;
+    for(let ix=0;ix<nx;ix++){
+      const[r,g,b,a]=toRGBA(grid[srcRow*nx+ix],mx);
+      const k=(iy*nx+ix)*4;
+      img.data[k]=r;img.data[k+1]=g;img.data[k+2]=b;img.data[k+3]=a;
+    }
+  }
+  oct.putImageData(img,0,0);
+
+  const sw=offsetLL(lat,lng,-domain,-domain);
+  const ne=offsetLL(lat,lng, domain, domain);
+  const bounds=L.latLngBounds([sw.lat,sw.lon],[ne.lat,ne.lon]);
+  heatLayer=L.imageOverlay(oc.toDataURL(),bounds,{opacity:0.72,zIndex:400}).addTo(map);
+}
+
+// ═══════════════════════════════════════════════════════
+//  SVG CONTOUR RINGS ON MAP
+//  Build actual closed contour polygons by marching-squares
+//  (simplified: draw iso-bands as SVG polylines via L.SVGOverlay)
+// ═══════════════════════════════════════════════════════
+function updateContourOverlay(){
+  if(contourLayer){map.removeLayer(contourLayer);contourLayer=null;}
+  if(!towerLL||!lastResult||!document.getElementById('chk-contours').checked) return;
+
+  const{grid,nx,domain,dx}=lastResult;
+  const{lat,lng}=towerLL;
+  const thr=getThresholds(grid,[0.5,0.7,0.9]);
+
+  // For each contour level, collect boundary pixels and convert to lat/lon polylines
+  // Strategy: trace boundary edges using a simple edge-walk on the grid
+  const contourDefs=[
+    {lvl:0.5,color:'#cc2200',width:2.2,dash:''},
+    {lvl:0.7,color:'#e07b00',width:2,  dash:'6,4'},
+    {lvl:0.9,color:'#0077cc',width:1.5,dash:'4,4'},
+  ];
+
+  // Build SVG overlay covering the domain bounds
+  const sw=offsetLL(lat,lng,-domain,-domain);
+  const ne=offsetLL(lat,lng, domain, domain);
+  const bounds=L.latLngBounds([sw.lat,sw.lon],[ne.lat,ne.lon]);
+
+  // SVG viewBox: 0,0,nx,nx  (each unit = one grid cell)
+  // Map cell (ix,iy) to pixel (ix,iy) in SVG — north is top after flip
+  // Grid: iy=0=south → SVG iy=nx-1=bottom. SVG row = nx-1-iy_grid
+  let svgLines='';
+
+  contourDefs.forEach(({lvl,color,width,dash})=>{
+    const th=thr[lvl]; if(!th) return;
+    const dashAttr=dash?`stroke-dasharray="${dash}"`:'';
+
+    // Collect horizontal and vertical boundary edges
+    const pts=[];
+
+    // Horizontal edges (between row iy and iy+1)
+    for(let iy=0;iy<nx-1;iy++){
+      for(let ix=0;ix<nx;ix++){
+        const a=grid[iy*nx+ix], b=grid[(iy+1)*nx+ix];
+        if((a>=th)!==(b>=th)){
+          // edge midpoint in grid coords: (ix+0.5, iy+0.5)
+          // SVG y: flip → (nx-1-(iy+0.5)) = nx-1.5-iy
+          pts.push([ix+0.5, nx-1.5-iy]);
+        }
+      }
+    }
+    // Vertical edges (between col ix and ix+1)
+    for(let iy=0;iy<nx;iy++){
+      for(let ix=0;ix<nx-1;ix++){
+        const a=grid[iy*nx+ix], b=grid[iy*nx+ix+1];
+        if((a>=th)!==(b>=th)){
+          // edge midpoint: (ix+0.5, iy)
+          // SVG y: flip → nx-1-iy
+          pts.push([ix+0.5, nx-1-iy]);
+        }
+      }
+    }
+
+    // Render as small circles at edge midpoints (gives a dotted contour band)
+    // Then also try to chain them into polylines for solid lines
+    // Simple chain: sort by proximity and connect
+    const r=0.35;
+    pts.forEach(([x,y])=>{
+      svgLines+=`<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="${r}" fill="${color}" fill-opacity="0.88"/>`;
+    });
+
+    // Draw bounding ellipse as a cleaner visual cue using a polyline walk
+    // Walk: build adjacency-sorted connected segments
+    const segments=buildSegments(grid,nx,th,color,width,dashAttr);
+    svgLines+=segments;
+  });
+
+  // Add wind direction arrow in center
+  const wRad=(P.windDir*Math.PI)/180;
+  const cx=nx/2, cy=nx/2;
+  const al=nx*0.09;
+  const ax=cx+al*Math.sin(wRad), ay=cy-al*Math.cos(wRad); // no y-flip needed since arrow is centered
+  const aySVG_s=nx-cy, aySVG_e=nx-ay;
+  svgLines+=`<line x1="${cx.toFixed(1)}" y1="${aySVG_s.toFixed(1)}" x2="${ax.toFixed(1)}" y2="${aySVG_e.toFixed(1)}" stroke="#0055aa" stroke-width="1.8" stroke-linecap="round" marker-end="url(#arrowhead)"/>`;
+
+  const svgContent=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${nx} ${nx}" preserveAspectRatio="none">
+    <defs>
+      <marker id="arrowhead" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+        <polygon points="0 0, 6 3, 0 6" fill="#0055aa"/>
+      </marker>
+    </defs>
+    ${svgLines}
+  </svg>`;
+
+  contourLayer=L.svgOverlay(
+    new DOMParser().parseFromString(svgContent,'image/svg+xml').documentElement,
+    bounds,{zIndex:500}
+  ).addTo(map);
+}
+
+// Build clean polyline segments using marching-squares edge tracing
+function buildSegments(grid,nx,th,color,width,dashAttr){
+  // Collect all crossing edges as line segments [x1,y1,x2,y2]
+  const segs=[];
+
+  for(let iy=0;iy<nx-1;iy++){
+    for(let ix=0;ix<nx-1;ix++){
+      // 2×2 cell: corners tl,tr,bl,br
+      const tl=grid[iy*nx+ix]>=th?1:0;
+      const tr=grid[iy*nx+ix+1]>=th?1:0;
+      const bl=grid[(iy+1)*nx+ix]>=th?1:0;
+      const br=grid[(iy+1)*nx+ix+1]>=th?1:0;
+      const idx=tl*8+tr*4+br*2+bl;
+      // mid-points of 4 edges (SVG coords, y-flipped)
+      const T=[ix+.5, nx-1-iy];      // top edge
+      const R=[ix+1,  nx-1.5-iy];    // right edge
+      const B=[ix+.5, nx-1.5-iy];    // bottom edge  ← same y as R? No:
+      // Let me be precise:
+      // top edge (between iy and iy, cols ix..ix+1): midpoint SVG = (ix+.5, nx-1-iy)
+      // right edge (between ix+1 col, rows iy..iy+1): midpoint SVG = (ix+1, nx-1.5-iy)
+      // bottom edge (between iy+1 and iy+1, cols ix..ix+1): midpoint SVG = (ix+.5, nx-2-iy)
+      // left edge (between ix col, rows iy..iy+1): midpoint SVG = (ix, nx-1.5-iy)
+      const mT=[ix+.5,  nx-1-iy   ];
+      const mR=[ix+1,   nx-1.5-iy ];
+      const mB=[ix+.5,  nx-2-iy   ];
+      const mL=[ix,     nx-1.5-iy ];
+
+      // Marching squares lookup (only unambiguous cases)
+      const lines={
+        1: [[mL,mB]], 2: [[mB,mR]], 3: [[mL,mR]],
+        4: [[mT,mR]], 5: [[mL,mT],[mB,mR]], 6: [[mT,mB]],
+        7: [[mL,mT]], 8: [[mL,mT]], 9: [[mT,mB]],
+        10:[[mL,mB],[mT,mR]], 11:[[mT,mR]], 12:[[mL,mR]],
+        13:[[mB,mR]], 14:[[mL,mB]], 15:[]
+      };
+      const ls=lines[idx]||[];
+      ls.forEach(([p1,p2])=>segs.push([p1[0],p1[1],p2[0],p2[1]]));
+    }
+  }
+
+  if(!segs.length) return '';
+  let out=`<g stroke="${color}" stroke-width="${width}" fill="none" ${dashAttr}>`;
+  segs.forEach(([x1,y1,x2,y2])=>{
+    out+=`<line x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}"/>`;
+  });
+  out+='</g>';
+  return out;
+}
+
+// ═══════════════════════════════════════════════════════
+//  FLOATING DETAIL CANVAS
+// ═══════════════════════════════════════════════════════
+const canvas=document.getElementById('fp-canvas');
+const ctx=canvas.getContext('2d');
+
+function drawDetailCanvas(){
+  if(!lastResult) return;
+  const{grid,nx,domain,dx}=lastResult;
+  const W=canvas.width;
+  const cellPx=W/nx;
+  const maxF=Math.max(...grid);
+  const thr=getThresholds(grid,[0.5,0.7,0.9]);
+
+  ctx.fillStyle='#f0f4f8'; ctx.fillRect(0,0,W,W);
+
+  const img=ctx.createImageData(W,W);
+  const cp=Math.ceil(cellPx);
+  for(let iy=0;iy<nx;iy++){
+    for(let ix=0;ix<nx;ix++){
+      const f=grid[iy*nx+ix]; if(f<=0) continue;
+      const[r,g,b,a]=toRGBA(f,maxF);
+      const px=Math.round(ix*cellPx),py=Math.round(iy*cellPx);
+      for(let pj=py;pj<Math.min(py+cp,W);pj++)
+        for(let pi=px;pi<Math.min(px+cp,W);pi++){
+          const k=(pj*W+pi)*4;
+          if(a>img.data[k+3]){img.data[k]=r;img.data[k+1]=g;img.data[k+2]=b;img.data[k+3]=a;}
+        }
+    }
+  }
+  ctx.putImageData(img,0,0);
+
+  // Contour lines on canvas
+  const clvls=[{l:.9,c:'rgba(0,80,200,.65)'},{l:.7,c:'rgba(180,110,0,.85)'},{l:.5,c:'rgba(200,40,10,.95)'}];
+  clvls.forEach(({l,c})=>{
+    const th=thr[l]; if(!th) return;
+    ctx.fillStyle=c;
+    for(let iy=0;iy<nx;iy++) for(let ix=0;ix<nx;ix++){
+      const f=grid[iy*nx+ix];
+      const nb=[ix>0?grid[iy*nx+ix-1]:0,ix<nx-1?grid[iy*nx+ix+1]:0,
+                iy>0?grid[(iy-1)*nx+ix]:0,iy<nx-1?grid[(iy+1)*nx+ix]:0];
+      if((f>=th&&nb.some(v=>v<th))||(f<th&&nb.some(v=>v>=th)))
+        ctx.fillRect(Math.round(ix*cellPx),Math.round(iy*cellPx),Math.ceil(cellPx),Math.ceil(cellPx));
+    }
+  });
+
+  // Scale bar
+  const scM=Math.round(domain/4), scPx=(scM/(domain*2))*W;
+  ctx.fillStyle='rgba(20,50,100,.7)';
+  ctx.fillRect(8,W-16,scPx,2);
+  ctx.font='bold 9px Inter,sans-serif'; ctx.textAlign='left'; ctx.fillStyle='rgba(20,50,100,.7)';
+  ctx.fillText(`${scM}m`,8,W-19);
+
+  // Tower
+  const cx=W/2,cy=W/2;
+  ctx.beginPath();ctx.moveTo(cx,cy-11);ctx.lineTo(cx-5,cy+4);ctx.lineTo(cx+5,cy+4);ctx.closePath();
+  ctx.fillStyle='#cc2200';ctx.fill();
+  ctx.strokeStyle='#fff';ctx.lineWidth=1.2;ctx.stroke();
+
+  // Wind arrow
+  const wR=(P.windDir*Math.PI)/180,ax=cx+42*Math.sin(wR),ay=cy-42*Math.cos(wR);
+  ctx.strokeStyle='rgba(0,80,180,.8)';ctx.lineWidth=1.8;
+  ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(ax,ay);ctx.stroke();
+  const aa=Math.atan2(ay-cy,ax-cx);
+  ctx.beginPath();ctx.moveTo(ax,ay);
+  ctx.lineTo(ax-8*Math.cos(aa-.4),ay-8*Math.sin(aa-.4));
+  ctx.lineTo(ax-8*Math.cos(aa+.4),ay-8*Math.sin(aa+.4));
+  ctx.closePath();ctx.fillStyle='rgba(0,80,180,.85)';ctx.fill();
+
+  // Legend
+  const litems=[['50%','rgba(200,40,10,.9)'],['70%','rgba(180,110,0,.9)'],['90%','rgba(0,80,200,.75)']];
+  ctx.font='bold 8px Inter,sans-serif';
+  litems.forEach(([lbl,col],i)=>{
+    const bx=W-58,by=8+i*13;
+    ctx.fillStyle='rgba(255,255,255,.82)';ctx.fillRect(bx-2,by-7,56,11);
+    ctx.strokeStyle=col;ctx.lineWidth=1.5;ctx.setLineDash([4,2]);
+    ctx.beginPath();ctx.moveTo(bx,by-1);ctx.lineTo(bx+14,by-1);ctx.stroke();
+    ctx.setLineDash([]);ctx.fillStyle=col;ctx.fillText(lbl,bx+17,by);
+  });
+}
+
+// ═══════════════════════════════════════════════════════
+//  COORD AUDIT
+// ═══════════════════════════════════════════════════════
+function updateCoordAudit(){
+  if(!towerLL||!lastResult) return;
+  const{nx,dx,domain}=lastResult;
+  const{lat,lng}=towerLL;
+  const dLat=mToDeg(dx,lat,'lat'), dLon=mToDeg(dx,lat,'lon');
+  const lonTp=lng-(nx/2)*dLon, latTp=lat+(nx/2)*dLat;
+  const bboxW=lonTp-.5*dLon, bboxE=lonTp+nx*dLon-.5*dLon;
+  const bboxN=latTp+.5*dLat, bboxS=latTp-nx*dLat+.5*dLat;
+  document.getElementById('coord-verify').style.display='block';
+  document.getElementById('cv-latlon').textContent=`${lat.toFixed(6)}°N  ${lng.toFixed(6)}°E`;
+  document.getElementById('cv-tp').textContent=`${lonTp.toFixed(6)}°E  ${latTp.toFixed(6)}°N`;
+  document.getElementById('cv-bbox-lon').textContent=`W ${bboxW.toFixed(5)}° – E ${bboxE.toFixed(5)}°`;
+  document.getElementById('cv-bbox-lat').textContent=`S ${bboxS.toFixed(5)}° – N ${bboxN.toFixed(5)}°`;
+  document.getElementById('cv-dx').textContent=`dLon ${dLon.toExponential(3)}° · dLat ${dLat.toExponential(3)}°`;
+}
+
+// ═══════════════════════════════════════════════════════
+//  RENDER
+// ═══════════════════════════════════════════════════════
+function render(){
+  lastResult=computeGrid(P);
+  const{grid,nx,domain,dx,U}=lastResult;
+
+  drawDetailCanvas();
+  updateHeatOverlay();
+  updateContourOverlay();
+
+  const{zm,L}=P;
+  const zeta=L!==0?zm/L:0;
+  const pk=(calcFl(zm,zeta)/2).toFixed(0);
+  const regime=L===0?'Neutral':L<-200?'Free Conv.':L<0?'Unstable':L<200?'Stable':'Near-Neutral';
+  document.getElementById('hc-stab').textContent=regime;
+  document.getElementById('hc-peak').textContent=pk+'m';
+  document.getElementById('m-peak').textContent=pk+'m';
+  document.getElementById('m-wind').textContent=U.toFixed(2)+' m/s';
+  document.getElementById('m-stab').textContent=regime;
+
+  const thr=getThresholds(grid,[.5,.7,.9]), cellArea=dx*dx, maxC=nx*nx;
+  for(const[lvl,fbi,fvi,fai]of[[.5,'fb-50','fv-50','fa-50'],[.7,'fb-70','fv-70','fa-70'],[.9,'fb-90','fv-90','fa-90']]){
+    const th=thr[lvl]||0; let cnt=0;
+    for(let i=0;i<grid.length;i++) if(grid[i]>=th) cnt++;
+    const a=cnt*cellArea;
+    document.getElementById(fbi).style.width=(Math.min(100,(cnt/maxC)*400).toFixed(0))+'%';
+    document.getElementById(fvi).textContent=(a/10000).toFixed(2)+' ha';
+    document.getElementById(fai).textContent=`${cnt} cells · ${a.toFixed(0)} m²`;
+  }
+  updateCoordAudit();
+}
+
+let raf=null;
+function scheduleRender(){if(raf) cancelAnimationFrame(raf); raf=requestAnimationFrame(render);}
+
+// ═══════════════════════════════════════════════════════
+//  SLIDER WIRING
+// ═══════════════════════════════════════════════════════
+[['zm',v=>(+v).toFixed(1)],['z0',v=>(+v).toFixed(3)],['ustar',v=>(+v).toFixed(2)],
+ ['sigmav',v=>(+v).toFixed(2)],['L',v=>String(+v)],['windDir',v=>String(+v)],
+ ['domain',v=>String(+v)],['nx',v=>String(+v)]
+].forEach(([k,fmt])=>{
+  document.getElementById('s-'+k).addEventListener('input',e=>{
+    P[k]=parseFloat(e.target.value);
+    document.getElementById('v-'+k).textContent=fmt(e.target.value);
+    if(k==='nx') document.getElementById('v-nx2').textContent=e.target.value;
+    scheduleRender();
+  });
+});
+
+document.getElementById('chk-overlay').addEventListener('change',()=>{
+  if(!document.getElementById('chk-overlay').checked){if(heatLayer){map.removeLayer(heatLayer);heatLayer=null;}}
+  else updateHeatOverlay();
+});
+document.getElementById('chk-contours').addEventListener('change',()=>{
+  if(!document.getElementById('chk-contours').checked){if(contourLayer){map.removeLayer(contourLayer);contourLayer=null;}}
+  else updateContourOverlay();
+});
+document.getElementById('chk-detail').addEventListener('change',e=>{
+  const show=e.target.checked;
+  document.getElementById('fp-detail').style.display=show&&towerLL?'flex':'none';
+  document.getElementById('btn-toggle-detail').style.display=(!show&&towerLL)?'block':'none';
+});
+
+// Floating panel close/open
+document.getElementById('fp-detail-close').addEventListener('click',()=>{
+  document.getElementById('fp-detail').style.display='none';
+  document.getElementById('btn-toggle-detail').style.display=towerLL?'block':'none';
+  document.getElementById('chk-detail').checked=false;
+});
+document.getElementById('btn-toggle-detail').addEventListener('click',()=>{
+  document.getElementById('fp-detail').style.display='flex';
+  document.getElementById('btn-toggle-detail').style.display='none';
+  document.getElementById('chk-detail').checked=true;
+  drawDetailCanvas();
+});
+
+// ═══════════════════════════════════════════════════════
+//  HOVER on detail canvas
+// ═══════════════════════════════════════════════════════
+canvas.addEventListener('mousemove',e=>{
+  if(!lastResult) return;
+  const rect=canvas.getBoundingClientRect();
+  const{grid,nx,domain,dx}=lastResult;
+  const scX=canvas.width/rect.width,scY=canvas.height/rect.height;
+  const ix=Math.floor((e.clientX-rect.left)*scX/(canvas.width/nx));
+  const iy=Math.floor((e.clientY-rect.top)*scY/(canvas.height/nx));
+  if(ix<0||ix>=nx||iy<0||iy>=nx) return;
+  const xM=(dx*(ix+.5)-domain).toFixed(0),yM=(dx*(iy+.5)-domain).toFixed(0);
+  const fv=(grid[iy*nx+ix]*1e6).toFixed(3);
+  document.getElementById('hover-bar').innerHTML=
+    `x: <b>${xM}m</b>  y: <b>${yM}m</b>  <span class="fv">f: <b>${fv}×10⁻⁶</b></span>`;
+});
+canvas.addEventListener('mouseleave',()=>{
+  document.getElementById('hover-bar').textContent='Move cursor over canvas to inspect';
+});
+
+// ═══════════════════════════════════════════════════════
+//  AUTO ZOOM to footprint after tower placed
+// ═══════════════════════════════════════════════════════
+function zoomToFootprint(){
+  if(!towerLL||!lastResult) return;
+  const{domain}=lastResult;
+  const{lat,lng}=towerLL;
+  const sw=offsetLL(lat,lng,-domain*1.4,-domain*1.4);
+  const ne=offsetLL(lat,lng, domain*1.4, domain*1.4);
+  map.fitBounds([[sw.lat,sw.lon],[ne.lat,ne.lon]],{animate:true,duration:.6});
+}
+
+// Show detail panel and zoom after first tower placement
+let firstPlace=true;
+const _origMapClick=map._events.click?.[0];
+map.on('click',()=>{
+  if(firstPlace&&towerLL){
+    firstPlace=false;
+    setTimeout(()=>{
+      zoomToFootprint();
+      if(document.getElementById('chk-detail').checked){
+        document.getElementById('fp-detail').style.display='flex';
+        document.getElementById('btn-toggle-detail').style.display='none';
+      } else {
+        document.getElementById('btn-toggle-detail').style.display='block';
+      }
+    },80);
+  }
+});
+
+// ═══════════════════════════════════════════════════════
+//  GEOTIFF EXPORT
+// ═══════════════════════════════════════════════════════
+document.getElementById('export-btn').addEventListener('click',function(){
+  const btn=document.getElementById('export-btn');
+  const status=document.getElementById('export-status');
+  if(!towerLL){status.style.color='var(--red)';status.textContent='⚠ Place tower first';return;}
+  try{
+    btn.disabled=true;status.style.color='var(--a1)';status.textContent='Building GeoTIFF…';
+    const{grid,nx,domain,dx}=lastResult;
+    const{lat,lng}=towerLL;
+    const dLat=mToDeg(dx,lat,'lat'), dLon=mToDeg(dx,lat,'lon');
+    const lonTp=lng-(nx/2)*dLon, latTp=lat+(nx/2)*dLat;
+    const flipped=new Float32Array(nx*nx);
+    for(let iy=0;iy<nx;iy++){const s=nx-1-iy;flipped.set(grid.subarray(s*nx,(s+1)*nx),iy*nx);}
+    const buf=writeTIFF_WGS84(flipped,nx,nx,lonTp,latTp,dLon,dLat);
+    const blob=new Blob([buf],{type:'image/tiff'});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');
+    a.style.display='none';
+    const ds=new Date().toISOString().slice(0,19).replace(/[T:]/g,'-');
+    a.href=url;a.download=`ec_footprint_WGS84_${lat.toFixed(4)}N_${lng.toFixed(4)}E_${ds}.tif`;
+    document.body.appendChild(a);a.click();
+    setTimeout(()=>{document.body.removeChild(a);URL.revokeObjectURL(url);},4000);
+    const kb=(buf.byteLength/1024).toFixed(1);
+    status.style.color='var(--a3)';
+    status.innerHTML=`✓ ${nx}×${nx}px · ${kb}KB · EPSG:4326<br><span style="color:var(--muted);font-size:10px">Tower: ${lat.toFixed(5)}°N ${lng.toFixed(5)}°E</span>`;
+  }catch(err){
+    status.style.color='var(--red)';status.textContent='✗ '+err.message;
+    console.error(err);
+  }finally{btn.disabled=false;}
+});
+
+// ═══════════════════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════════════════
+render();
+</script>
+</body>
+</html>
